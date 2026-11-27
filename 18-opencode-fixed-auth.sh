@@ -1,35 +1,24 @@
 #!/usr/bin/env bash
 # 18-opencode-fixed-auth.sh
 # Run inside: at-ocd-clt (192.168.76.92) VMID 432
-# Sets up nginx with basic auth in front of OpenCode so you have a fixed password.
-# OpenCode keeps listening on 0.0.0.0:4096; nginx listens on 0.0.0.0:8443 with auth.
+# Sets up nginx as a reverse proxy in front of OpenCode.
+# OpenCode generates a random password on each restart — check journalctl for current password.
 set -euo pipefail
 
 log() { echo "[at-ocd-clt-fixed-auth] $*"; }
 
-# ── 1. Install nginx ──
 log "Installing nginx..."
 apt-get update -qq
-apt-get install -y -qq nginx apache2-utils 2>&1 | tail -3
+apt-get install -y -qq nginx 2>&1 | tail -3
 
-# ── 2. Set up fixed username/password ──
-WEB_USER="${OPENCODE_WEB_USER:-opencode}"
-WEB_PASS="${OPENCODE_WEB_PASS:-opencode123}"
-
-log "Creating htpasswd file for user: $WEB_USER"
-htpasswd -cb /etc/nginx/.htpasswd "$WEB_USER" "$WEB_PASS"
-
-# ── 3. Configure nginx on port 8443 ──
 log "Creating nginx config..."
 cat > /etc/nginx/sites-available/opencode <<'EOF'
 server {
     listen 0.0.0.0:8443;
     server_name _;
 
+    # Pure reverse proxy — OpenCode handles its own authentication
     location / {
-        auth_basic "OpenCode";
-        auth_basic_user_file /etc/nginx/.htpasswd;
-
         proxy_pass http://127.0.0.1:4096;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
@@ -52,12 +41,11 @@ systemctl restart nginx
 systemctl enable nginx
 
 log "============================================================"
-log "OpenCode web UI is now behind nginx basic auth"
+log "OpenCode web UI is accessible via nginx reverse proxy"
 log "URL:  http://192.168.76.92:8443"
-log "User: $WEB_USER"
-log "Pass: $WEB_PASS"
-log "============================================================"
-log "To change password: htpasswd -cb /etc/nginx/.htpasswd opencode <newpass>"
-log "Then: systemctl restart nginx"
+log ""
+log "OpenCode generates a random password on each restart."
+log "Get the current password with:"
+log "  ssh root@192.168.76.10 'pct exec 432 -- bash -c \"journalctl -u at-opencode --no-pager -n 5 | grep \\\"server password\\\"\"'"
 log ""
 log "Direct API access (no auth needed): http://192.168.76.92:4096/v1/chat/completions"
