@@ -1,0 +1,57 @@
+# 04-litellm-config.yaml
+# Deploy to: at-llm-srv (192.168.76.90) at /opt/at-llm/config.yaml
+# Routing policy: local llama.cpp (aidemo) ONLY. Paid/external models are used
+# ONLY if nothing else works. Daily spend capped at $6.00.
+
+model_list:
+  # ── PRIMARY: local llama.cpp on aidemo (RTX 4000 Ada, $0) ──
+  - model_name: at-local-llama
+    litellm_params:
+      model: openai/qwen2.5-coder-14b-instruct
+      api_base: http://192.168.76.104:8080/v1
+      api_key: not-needed
+    model_info:
+      id: at-local-llama
+      cost_per_input_token: 0
+      cost_per_output_token: 0
+
+  # ── PAID FALLBACK 1: OpenRouter (only if local fails) ──
+  - model_name: at-paid-openrouter
+    litellm_params:
+      model: openrouter/auto
+      api_key: ${OPENROUTER_API_KEY}
+    model_info:
+      id: at-paid-openrouter
+      cost_per_input_token: 0.0000015
+      cost_per_output_token: 0.000006
+
+  # ── PAID FALLBACK 2: NVIDIA NIM Nemotron (free tier, listed as paid-safe) ──
+  - model_name: at-paid-nvidia
+    litellm_params:
+      model: nvidia/nemotron-3-ultra-550b-a55b
+      api_key: ${NVIDIA_API_KEY}
+      api_base: https://integrate.api.nvidia.com/v1
+    model_info:
+      id: at-paid-nvidia
+      cost_per_input_token: 0
+      cost_per_output_token: 0
+
+router:
+  route_type: priority          # try local first, fall back to paid only on failure
+  priority_order:
+    - at-local-llama
+    - at-paid-openrouter
+    - at-paid-nvidia
+  model_settings:
+    at-local-llama:
+      tpm: 1000000
+      rpm: 600
+    at-paid-openrouter:
+      max_budget: 6.00          # $6/day hard cap on paid usage
+    at-paid-nvidia:
+      tpm: 500000
+      rpm: 300
+
+general_settings:
+  max_turns: 50
+  temperature: 0.7
